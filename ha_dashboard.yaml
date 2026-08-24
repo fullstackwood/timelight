@@ -1,0 +1,874 @@
+views:
+  - title: TimeLight
+    path: timelight
+    icon: mdi:clock-outline
+    panel: false
+
+    cards:
+
+      # ============================================================
+      # STATUS CHIPS
+      # Only displayed while TimeLight mains power is ON
+      # ============================================================
+
+      - type: conditional
+        conditions:
+          - entity: switch.timelight_power
+            state: "on"
+
+        card:
+          type: custom:mushroom-chips-card
+          alignment: center
+
+          chips:
+
+            # Machine state
+            - type: template
+              entity: sensor.timelight_machine_state
+              icon: mdi:state-machine
+
+              content: >
+                {{ states('sensor.timelight_machine_state')
+                   | replace('_', ' ')
+                   | title }}
+
+              icon_color: >
+                {% set s = states('sensor.timelight_machine_state') %}
+
+                {% if s == 'READY' %}
+                  green
+
+                {% elif s == 'LIGHTING_EFFECTS' %}
+                  purple
+
+                {% elif s == 'SHUTDOWN_LOCKED' %}
+                  blue
+
+                {% elif 'FAULT' in s %}
+                  red
+
+                {% elif s in ['HOMING_SEEK', 'HOMING_BACKOFF'] %}
+                  amber
+
+                {% else %}
+                  grey
+
+                {% endif %}
+
+
+            # Automatic cycle state
+            - type: template
+              entity: sensor.timelight_automatic_cycle_state
+              icon: mdi:progress-clock
+
+              content: >
+                {{ states('sensor.timelight_automatic_cycle_state')
+                   | replace('_', ' ')
+                   | title }}
+
+              icon_color: >
+                {% set s =
+                     states('sensor.timelight_automatic_cycle_state') %}
+
+                {% if s in ['IDLE', 'COMPLETE'] %}
+                  grey
+
+                {% elif s == 'SHUTDOWN_DESCENT' %}
+                  amber
+
+                {% else %}
+                  blue
+
+                {% endif %}
+
+
+            # Current position
+            - type: template
+              entity: sensor.timelight_distance_from_top
+              icon: mdi:arrow-expand-vertical
+
+              content: >
+                {{ states('sensor.timelight_distance_from_top') }}
+                {{ state_attr(
+                     'sensor.timelight_distance_from_top',
+                     'unit_of_measurement'
+                   ) or '' }}
+
+
+            # Controller clock
+            - type: template
+              entity: sensor.timelight_ntp_time
+              icon: mdi:clock-outline
+
+              content: >
+                {{ states('sensor.timelight_ntp_time') }}
+
+
+
+      # ============================================================
+      # MAIN LOGICAL POWER CONTROL
+      #
+      # This is ALWAYS displayed.
+      #
+      # ON:
+      #   logical switch turns Shelly mains ON
+      #
+      # OFF:
+      #   logical switch invokes your safe shutdown sequence
+      #   before the Shelly mains relay is switched OFF
+      # ============================================================
+
+      - type: custom:mushroom-template-card
+
+        entity: switch.timelight_power
+
+        primary: TimeLight
+
+        secondary: >
+          {% if is_state('switch.timelight_power', 'on') %}
+
+            Powered On •
+            {{ states('sensor.timelight_machine_state')
+               | replace('_', ' ')
+               | title }}
+
+          {% else %}
+
+            Powered Off
+
+          {% endif %}
+
+        icon: >
+          {% if is_state('switch.timelight_power', 'on') %}
+
+            mdi:power
+
+          {% else %}
+
+            mdi:power-off
+
+          {% endif %}
+
+        icon_color: >
+          {% if is_state('switch.timelight_power', 'on') %}
+
+            green
+
+          {% else %}
+
+            grey
+
+          {% endif %}
+
+        layout: horizontal
+
+        tap_action:
+          action: toggle
+
+        hold_action:
+          action: more-info
+
+
+
+      # ============================================================
+      # POWERED OFF MESSAGE
+      # ============================================================
+
+      - type: conditional
+
+        conditions:
+          - entity: switch.timelight_power
+            state: "off"
+
+        card:
+          type: custom:mushroom-template-card
+
+          primary: TimeLight is powered off
+          secondary: Turn on power to access controls
+
+          icon: mdi:power-off
+          icon_color: grey
+
+          tap_action:
+            action: none
+
+          hold_action:
+            action: none
+
+          double_tap_action:
+            action: none
+
+
+
+      # ============================================================
+      # MOTOR SECTION
+      # Only displayed while mains power is ON
+      # ============================================================
+
+      - type: conditional
+
+        conditions:
+          - entity: switch.timelight_power
+            state: "on"
+
+        card:
+          type: vertical-stack
+
+          cards:
+
+            # ------------------------------------------------------
+            # Section title
+            # ------------------------------------------------------
+
+            - type: custom:mushroom-title-card
+
+              title: Motor
+              subtitle: Position and movement controls
+
+
+            # ------------------------------------------------------
+            # OPERATING MODE
+            #
+            # Actual firmware values:
+            #
+            # Motor
+            # Lighting Effects
+            # ------------------------------------------------------
+
+            - type: custom:mushroom-select-card
+
+              entity: select.timelight_mode
+
+              name: Operating Mode
+
+              icon: mdi:cog
+
+              fill_container: true
+
+
+
+            # ------------------------------------------------------
+            # CURRENT POSITION
+            #
+            # Read-only sensor.
+            # ------------------------------------------------------
+
+            - type: custom:mushroom-template-card
+
+              entity: sensor.timelight_distance_from_top
+
+              primary: Position
+
+              secondary: >
+                {% if states('sensor.timelight_distance_from_top')
+                      not in ['unknown', 'unavailable'] %}
+
+                  {{ states('sensor.timelight_distance_from_top') }}
+                  {{ state_attr(
+                       'sensor.timelight_distance_from_top',
+                       'unit_of_measurement'
+                     ) or '' }}
+                  from top
+
+                {% else %}
+
+                  Position unavailable
+
+                {% endif %}
+
+              icon: mdi:arrow-expand-vertical
+
+              icon_color: blue
+
+              tap_action:
+                action: more-info
+
+
+
+            # ======================================================
+            # HOME BUTTON - ACTIVE
+            #
+            # Home is available except while the machine is
+            # already homing.
+            # ======================================================
+
+            - type: conditional
+
+              conditions:
+
+                - condition: state
+                  entity: sensor.timelight_machine_state
+                  state_not: "HOMING_SEEK"
+
+                - condition: state
+                  entity: sensor.timelight_machine_state
+                  state_not: "HOMING_BACKOFF"
+
+              card:
+                type: custom:mushroom-template-card
+
+                entity: button.timelight_home
+
+                primary: Home
+
+                secondary: >
+                  {% if is_state(
+                       'select.timelight_mode',
+                       'Lighting Effects'
+                     ) %}
+
+                    Return to Motor mode and home
+
+                  {% elif is_state(
+                       'sensor.timelight_machine_state',
+                       'SHUTDOWN_LOCKED'
+                     ) %}
+
+                    Home required before motor operation
+
+                  {% elif 'FAULT' in
+                       states('sensor.timelight_machine_state') %}
+
+                    Attempt homing recovery
+
+                  {% else %}
+
+                    Establish motor reference position
+
+                  {% endif %}
+
+                icon: mdi:home-map-marker
+
+                icon_color: blue
+
+                tap_action:
+                  action: toggle
+
+
+
+            # ======================================================
+            # HOME BUTTON - DISABLED
+            #
+            # Displayed while homing is already in progress.
+            # ======================================================
+
+            - type: conditional
+
+              conditions:
+
+                - condition: or
+
+                  conditions:
+
+                    - condition: state
+                      entity: sensor.timelight_machine_state
+                      state: "HOMING_SEEK"
+
+                    - condition: state
+                      entity: sensor.timelight_machine_state
+                      state: "HOMING_BACKOFF"
+
+              card:
+                type: custom:mushroom-template-card
+
+                primary: Home
+
+                secondary: Homing in progress
+
+                icon: mdi:home-sync
+
+                icon_color: grey
+
+                tap_action:
+                  action: none
+
+                hold_action:
+                  action: none
+
+                double_tap_action:
+                  action: none
+
+
+
+      # ============================================================
+      # AUTOMATIC CYCLE SECTION
+      #
+      # Visible whenever TimeLight is powered.
+      #
+      # MOTOR MODE:
+      #   controls are available
+      #
+      # LIGHTING EFFECTS MODE:
+      #   controls remain visible but are disabled
+      # ============================================================
+
+      - type: conditional
+
+        conditions:
+          - entity: switch.timelight_power
+            state: "on"
+
+        card:
+          type: vertical-stack
+
+          cards:
+
+            # ------------------------------------------------------
+            # Section title
+            # ------------------------------------------------------
+
+            - type: custom:mushroom-title-card
+
+              title: Automatic Cycle
+
+              subtitle: >
+                {% if is_state(
+                     'select.timelight_mode',
+                     'Lighting Effects'
+                   ) %}
+
+                  Disabled while Lighting Effects mode is selected
+
+                {% else %}
+
+                  Select and control the movement cycle
+
+                {% endif %}
+
+
+
+            # ======================================================
+            # MOTOR MODE
+            # ======================================================
+
+            - type: conditional
+
+              conditions:
+                - entity: select.timelight_mode
+                  state: "Motor"
+
+              card:
+                type: vertical-stack
+
+                cards:
+
+                  # ------------------------------------------------
+                  # CYCLE MODE
+                  #
+                  # Always editable while Operating Mode = Motor.
+                  #
+                  # This remains editable even while an automatic
+                  # cycle is currently running.
+                  # ------------------------------------------------
+
+                  - type: custom:mushroom-select-card
+
+                    entity: select.timelight_cycle_mode
+
+                    name: Cycle Mode
+
+                    icon: mdi:clock-time-four-outline
+
+                    fill_container: true
+
+
+
+                  # =================================================
+                  # START / ABORT BUTTON ROW
+                  # =================================================
+
+                  - type: horizontal-stack
+
+                    cards:
+
+                      # =============================================
+                      # START - ENABLED
+                      #
+                      # Requirements:
+                      #
+                      # Machine State = READY
+                      #
+                      # AND
+                      #
+                      # Auto State = IDLE or COMPLETE
+                      # =============================================
+
+                      - type: conditional
+
+                        conditions:
+
+                          - entity: sensor.timelight_machine_state
+                            state: "READY"
+
+                          - condition: or
+
+                            conditions:
+
+                              - condition: state
+                                entity: sensor.timelight_automatic_cycle_state
+                                state: "IDLE"
+
+                              - condition: state
+                                entity: sensor.timelight_automatic_cycle_state
+                                state: "COMPLETE"
+
+                        card:
+                          type: custom:mushroom-template-card
+
+                          entity: button.timelight_start_cycle
+
+                          primary: Start
+
+                          secondary: Begin cycle
+
+                          icon: mdi:play
+
+                          icon_color: green
+
+                          layout: vertical
+
+                          tap_action:
+                            action: toggle
+
+
+
+                      # =============================================
+                      # START - DISABLED
+                      # =============================================
+
+                      - type: conditional
+
+                        conditions:
+
+                          - condition: or
+
+                            conditions:
+
+                              - condition: state
+                                entity: sensor.timelight_machine_state
+                                state_not: "READY"
+
+                              - condition: state
+                                entity: sensor.timelight_automatic_cycle_state
+                                state_not: "IDLE"
+
+                        card:
+                          type: custom:mushroom-template-card
+
+                          primary: Start
+
+                          secondary: >
+                            {% if not is_state(
+                                 'sensor.timelight_machine_state',
+                                 'READY'
+                               ) %}
+
+                              Machine not ready
+
+                            {% else %}
+
+                              Cycle already active
+
+                            {% endif %}
+
+                          icon: mdi:play
+
+                          icon_color: grey
+
+                          layout: vertical
+
+                          tap_action:
+                            action: none
+
+                          hold_action:
+                            action: none
+
+                          double_tap_action:
+                            action: none
+
+
+
+                      # =============================================
+                      # ABORT - ENABLED
+                      #
+                      # Active whenever Auto State is NOT:
+                      #
+                      # IDLE
+                      # COMPLETE
+                      # =============================================
+
+                      - type: conditional
+
+                        conditions:
+
+                          - condition: state
+                            entity: sensor.timelight_automatic_cycle_state
+                            state_not: "IDLE"
+
+                          - condition: state
+                            entity: sensor.timelight_automatic_cycle_state
+                            state_not: "COMPLETE"
+
+                        card:
+                          type: custom:mushroom-template-card
+
+                          entity: button.timelight_abort
+
+                          primary: Abort
+
+                          secondary: Stop movement
+
+                          icon: mdi:stop
+
+                          icon_color: red
+
+                          layout: vertical
+
+                          tap_action:
+                            action: toggle
+
+
+
+                      # =============================================
+                      # ABORT - DISABLED
+                      #
+                      # Auto State = IDLE or COMPLETE
+                      # =============================================
+
+                      - type: conditional
+
+                        conditions:
+
+                          - condition: or
+
+                            conditions:
+
+                              - condition: state
+                                entity: sensor.timelight_automatic_cycle_state
+                                state: "IDLE"
+
+                              - condition: state
+                                entity: sensor.timelight_automatic_cycle_state
+                                state: "COMPLETE"
+
+                        card:
+                          type: custom:mushroom-template-card
+
+                          primary: Abort
+
+                          secondary: No active cycle
+
+                          icon: mdi:stop
+
+                          icon_color: grey
+
+                          layout: vertical
+
+                          tap_action:
+                            action: none
+
+                          hold_action:
+                            action: none
+
+                          double_tap_action:
+                            action: none
+
+
+
+            # ======================================================
+            # LIGHTING EFFECTS MODE
+            #
+            # Automatic cycle section remains visible but all
+            # controls are disabled.
+            # ======================================================
+
+            - type: conditional
+
+              conditions:
+                - entity: select.timelight_mode
+                  state: "Lighting Effects"
+
+              card:
+                type: vertical-stack
+
+                cards:
+
+                  # ------------------------------------------------
+                  # Cycle Mode - disabled
+                  # ------------------------------------------------
+
+                  - type: custom:mushroom-template-card
+
+                    primary: Cycle Mode
+
+                    secondary: >
+                      {{ states('select.timelight_cycle_mode') }}
+                      • unavailable in Lighting Effects mode
+
+                    icon: mdi:clock-time-four-outline
+
+                    icon_color: grey
+
+                    tap_action:
+                      action: none
+
+                    hold_action:
+                      action: none
+
+                    double_tap_action:
+                      action: none
+
+
+
+                  # ------------------------------------------------
+                  # Disabled Start / Abort
+                  # ------------------------------------------------
+
+                  - type: horizontal-stack
+
+                    cards:
+
+                      - type: custom:mushroom-template-card
+
+                        primary: Start
+
+                        secondary: Motor mode required
+
+                        icon: mdi:play
+
+                        icon_color: grey
+
+                        layout: vertical
+
+                        tap_action:
+                          action: none
+
+                        hold_action:
+                          action: none
+
+                        double_tap_action:
+                          action: none
+
+
+                      - type: custom:mushroom-template-card
+
+                        primary: Abort
+
+                        secondary: Motor mode required
+
+                        icon: mdi:stop
+
+                        icon_color: grey
+
+                        layout: vertical
+
+                        tap_action:
+                          action: none
+
+                        hold_action:
+                          action: none
+
+                        double_tap_action:
+                          action: none
+
+
+
+      # ============================================================
+      # LIGHTING SECTION
+      #
+      # MOTOR MODE:
+      #   Lighting Effect is visible but disabled
+      #
+      # LIGHTING EFFECTS MODE:
+      #   Lighting Effect selector is enabled
+      # ============================================================
+
+      - type: conditional
+
+        conditions:
+          - entity: switch.timelight_power
+            state: "on"
+
+        card:
+          type: vertical-stack
+
+          cards:
+
+            # ------------------------------------------------------
+            # Section title
+            # ------------------------------------------------------
+
+            - type: custom:mushroom-title-card
+
+              title: Lighting
+
+              subtitle: >
+                {% if is_state(
+                     'select.timelight_mode',
+                     'Lighting Effects'
+                   ) %}
+
+                  Select the standalone lighting effect
+
+                {% else %}
+
+                  Disabled while Motor mode is selected
+
+                {% endif %}
+
+
+
+            # ======================================================
+            # LIGHTING EFFECTS MODE - ENABLED
+            # ======================================================
+
+            - type: conditional
+
+              conditions:
+                - entity: select.timelight_mode
+                  state: "Lighting Effects"
+
+              card:
+                type: custom:mushroom-select-card
+
+                entity: select.timelight_lighting_effect
+
+                name: Lighting Effect
+
+                icon: mdi:lightbulb-on-outline
+
+                fill_container: true
+
+
+
+            # ======================================================
+            # MOTOR MODE - DISABLED
+            # ======================================================
+
+            - type: conditional
+
+              conditions:
+                - entity: select.timelight_mode
+                  state: "Motor"
+
+              card:
+                type: custom:mushroom-template-card
+
+                primary: Lighting Effect
+
+                secondary: >
+                  {{ states('select.timelight_lighting_effect') }}
+                  • switch to Lighting Effects mode to change
+
+                icon: mdi:lightbulb-outline
+
+                icon_color: grey
+
+                tap_action:
+                  action: none
+
+                hold_action:
+                  action: none
+
+                double_tap_action:
+                  action: none

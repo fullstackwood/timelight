@@ -1,0 +1,46 @@
+sequence:
+  - if:
+      - condition: state
+        entity_id: sensor.timelight_machine_state
+        state: LIGHTING_EFFECTS
+    then:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.shelly_mini1
+        data: {}
+    else:
+      - if:
+          - condition: not
+            conditions:
+              - condition: state
+                entity_id: sensor.timelight_machine_state
+                state: SHUTDOWN_LOCKED
+        then:
+          - action: mqtt.publish
+            data:
+              topic: timelight/command/safe_shutdown
+              payload: PRESS
+          - wait_for_trigger:
+              - trigger: state
+                entity_id: sensor.timelight_machine_state
+                to: SHUTDOWN_LOCKED
+            timeout: "00:01:30"
+            continue_on_timeout: true
+          - if:
+              - condition: not
+                conditions:
+                  - condition: state
+                    entity_id: sensor.timelight_machine_state
+                    state: SHUTDOWN_LOCKED
+            then:
+              - action: persistent_notification.create
+                data:
+                  title: TimeLight shutdown failed
+                  message: >
+                    SHUTDOWN_LOCKED was not received. Mains power has NOT been
+                    disconnected.
+              - stop: Safe shutdown not confirmed
+      - action: switch.turn_off
+        target:
+          entity_id: switch.shelly_mini1
+        data: {}
