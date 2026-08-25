@@ -4,7 +4,7 @@ Firmware and Home Assistant configuration for controlling the **TimeLight kineti
 
 For more information about the project, see the build video:
 
-**Build video:** xxx
+https://youtu.be/D6EAjrEmDDo
 
 ---
 
